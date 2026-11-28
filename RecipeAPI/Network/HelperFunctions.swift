@@ -33,7 +33,10 @@ public func strongify<Context1: AnyObject, Argument1>(weak context1: Context1?, 
     }
 }
 
-func guaranteeMainThread(_ work: @escaping () -> Void) {
+/// Executes `work` synchronously if already on the main thread, or dispatches it asynchronously onto `DispatchQueue.main`.
+///
+/// - Parameter work: The closure to execute on the main thread.
+func guaranteeMainThread(_ work: @escaping @Sendable () -> Void) {
     if Thread.isMainThread {
         work()
     } else {

@@ -54,13 +54,31 @@ class RemoteRecipeLoaderTests : XCTestCase {
     }
 
     func test_load_deliversItemsOnSuccessfulResponseWithItems() {
-        let cakeList = [generateRecipe("pasta")]
+        let recipeList = [generateRecipe("pasta"), generateRecipe("salad")]
 
         let (sut, client) = makeSUT()
 
-        expect(sut, toCompleteWith: .success(cakeList), when: {
-            client.complete(with: cakeList)
+        expect(sut, toCompleteWith: .success(recipeList), when: {
+            client.complete(with: recipeList)
         })
+    }
+
+    func test_loadTwice_deliversDistinctResultsForEachRequest() {
+        let (sut, client) = makeSUT()
+        let expectedRecipes = [generateRecipe("ramen")]
+
+        var firstResults = [RecipeLoader.Result]()
+        var secondResults = [RecipeLoader.Result]()
+
+        sut.load { firstResults.append($0) }
+        sut.load { secondResults.append($0) }
+
+        let clientError = NSError(domain: "Test", code: 1)
+        client.complete(with: expectedRecipes, at: 1)
+        client.complete(with: clientError, at: 0)
+
+        XCTAssertEqual(firstResults, [.failure(.HTTPClientError)])
+        XCTAssertEqual(secondResults, [.success(expectedRecipes)])
     }
 
     func test_load_doesNotDeliverResultAfterSUTInstanceHasBeenDeallocated() {
@@ -77,6 +95,20 @@ class RemoteRecipeLoaderTests : XCTestCase {
         XCTAssertTrue(capturedResults.isEmpty)
     }
 
+    func test_load_doesNotDeliverErrorAfterSUTInstanceHasBeenDeallocated() {
+        let client = HTTPClientSpy()
+        let url = URL(string: "https://a-url.com")!
+        var sut: RemoteRecipeLoader? = RemoteRecipeLoader(url: url, client: client)
+
+        var capturedResults = [RemoteRecipeLoader.Result]()
+        sut?.load { capturedResults.append($0) }
+
+        sut = nil
+        client.complete(with: NSError(domain: "Test", code: 0))
+
+        XCTAssertTrue(capturedResults.isEmpty)
+    }
+
     // MARK: Helpers
 
     private func makeSUT(url: URL = URL(string: "https://a-url.com")!) -> (sut: RemoteRecipeLoader, client: HTTPClientSpy) {
@@ -87,7 +119,7 @@ class RemoteRecipeLoaderTests : XCTestCase {
         return (sut, client)
     }
 
-    private func expect(_ sut: RemoteRecipeLoader, toCompleteWith result: RecipeLoader.Result, when action: () -> Void, file: StaticString = #file, line: UInt = #line) {
+    private func expect(_ sut: RemoteRecipeLoader, toCompleteWith result: RecipeLoader.Result, when action: () -> Void, file: StaticString = #filePath, line: UInt = #line) {
 
         var capturedResults = [RecipeLoader.Result]()
         sut.load { capturedResults.append($0) }
@@ -107,12 +139,12 @@ class RemoteRecipeLoaderTests : XCTestCase {
             messages.append((url, completion))
         }
 
-        func complete(with error: Error) {
-            messages[0].completion(.failure(error))
+        func complete(with error: Error, at index: Int = 0) {
+            messages[index].completion(.failure(error))
         }
 
-        func complete(with items: RecipeList) {
-            messages[0].completion(.success(items))
+        func complete(with items: RecipeList, at index: Int = 0) {
+            messages[index].completion(.success(items))
         }
     }
 }
